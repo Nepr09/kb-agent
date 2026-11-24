@@ -1,0 +1,19 @@
+# Виртуальное окружение
+venv/
+.venv/
+
+# Файлы с секретами (ОЧЕНЬ ВАЖНО)
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Настройки редактора
+.vscode/
+.idea/
+# Ollama models
+*.gguf
+Modelfile
