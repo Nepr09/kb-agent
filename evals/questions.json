@@ -1,0 +1,187 @@
+
+
+
+[
+  {
+    "id": 1,
+    "question": "Сколько календарных дней составляет ежегодный оплачиваемый отпуск?",
+    "expected_facts": ["28"],
+    "expected_source": "hr_vacation_policy.txt"
+  },
+  {
+    "id": 2,
+    "question": "За сколько дней до начала отдыха нужно подавать заявление на отпуск?",
+    "expected_facts": ["14"],
+    "expected_source": "hr_vacation_policy.txt"
+  },
+  {
+    "id": 3,
+    "question": "Какой пароль от корпоративного Wi-Fi?",
+    "expected_facts": ["Welcome2026!"],
+    "expected_source": "it_support_regulations.txt"
+  },
+  {
+    "id": 4,
+    "question": "Сколько рабочих дней выдается новый ноутбук после заявки?",
+    "expected_facts": ["3"],
+    "expected_source": "it_support_regulations.txt"
+  },
+  {
+    "id": 5,
+    "question": "Как часто нужно менять пароль от учетной записи Windows?",
+    "expected_facts": ["90"],
+    "expected_source": "it_support_regulations.txt"
+  },
+  {
+    "id": 6,
+    "question": "Сколько сотрудников можно подключить на бесплатном тарифе?",
+    "expected_facts": ["5"],
+    "expected_source": "product_faq.txt"
+  },
+  {
+    "id": 7,
+    "question": "Как называется наш продукт?",
+    "expected_facts": ["KB-Agent Pro"],
+    "expected_source": "product_faq.txt"
+  },
+  {
+    "id": 8,
+    "question": "Какая погода в Москве завтра?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 9,
+    "question": "Кто является генеральным директором компании?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 10,
+    "question": "Сколько стоит подписка Enterprise в рублях?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+
+    {
+    "id": 11,
+    "question": "Оплачивается ли больничный лист?",
+    "expected_facts": ["100%", "полностью"],
+    "expected_source": "hr_vacation_policy.txt"
+  },
+  {
+    "id": 12,
+    "question": "Кому нужно сообщить в первый день болезни?",
+    "expected_facts": ["руководителю"],
+    "expected_source": "hr_vacation_policy.txt"
+  },
+  {
+    "id": 13,
+    "question": "Сколько дополнительных дней отпуска дают за ненормированный рабочий день?",
+    "expected_facts": ["3"],
+    "expected_source": "hr_vacation_policy.txt"
+  },
+  {
+    "id": 14,
+    "question": "Как сбросить пароль от учетной записи Windows?",
+    "expected_facts": ["self-service", "самостоятельно", "портал"],
+    "expected_source": "it_support_regulations.txt"
+  },
+  {
+    "id": 15,
+    "question": "Какой SSID у корпоративного Wi-Fi?",
+    "expected_facts": ["Corp-WiFi"],
+    "expected_source": "it_support_regulations.txt"
+  },
+  {
+    "id": 16,
+    "question": "По какому номеру звонить в IT-отдел?",
+    "expected_facts": ["444"],
+    "expected_source": "it_support_regulations.txt"
+  },
+  {
+    "id": 17,
+    "question": "В какой системе нужно создавать заявку на новое оборудование?",
+    "expected_facts": ["Jira"],
+    "expected_source": "it_support_regulations.txt"
+  },
+  {
+    "id": 18,
+    "question": "Сколько сотрудников можно подключить на тарифе Enterprise?",
+    "expected_facts": ["не ограничено", "без ограничений", "нет ограничений"],
+    "expected_source": "product_faq.txt"
+  },
+  {
+    "id": 19,
+    "question": "Можно ли использовать свои нейросети на тарифе Enterprise?",
+    "expected_facts": ["да", "возможно", "собственные"],
+    "expected_source": "product_faq.txt"
+  },
+  {
+    "id": 20,
+    "question": "В какое время работает техническая поддержка?",
+    "expected_facts": ["9:00", "18:00", "с 9 до 18"],
+    "expected_source": "product_faq.txt"
+  },
+  {
+    "id": 21,
+    "question": "Можно ли взять отпуск на 40 дней подряд?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 22,
+    "question": "Какой у компании ИНН?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 23,
+    "question": "Есть ли у компании филиал в Санкт-Петербурге?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 24,
+    "question": "Какой размер премии по итогам года?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 25,
+    "question": "Сколько дней отпуска у директора?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 26,
+    "question": "Обязательно ли использовать VPN для удаленной работы?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 27,
+    "question": "Можно ли установить нелицензионное ПО на рабочий ноутбук?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 28,
+    "question": "Где находится офис компании?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 29,
+    "question": "Что делать, если сломался принтер?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  },
+  {
+    "id": 30,
+    "question": "Какая минимальная зарплата в компании?",
+    "expected_facts": ["не нашёл", "не найдено", "нет информации"],
+    "expected_source": null
+  }
+]
+
