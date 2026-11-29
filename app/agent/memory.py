@@ -1,12 +1,13 @@
-import uuid
-import re
 import base64
 import binascii
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from typing import List, Dict, Any
+import re
+import uuid
 
-from app.db.models import ChatMessage, UserFact, AuditLog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import AuditLog, ChatMessage, UserFact
+
 
 async def get_history(
     db: AsyncSession, 
@@ -14,7 +15,7 @@ async def get_history(
     user_id: uuid.UUID, 
     session_id: uuid.UUID, 
     limit: int = 10
-) -> List[Dict[str, str]]:
+) -> list[dict[str, str]]:
     """
     Загружает краткосрочную память (последние N сообщений диалога).
     Строго фильтрует по org_id и user_id для безопасности.

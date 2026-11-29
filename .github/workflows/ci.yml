@@ -1,0 +1,63 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    # Поднимаем PostgreSQL с pgvector (сервис для тестов)
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: kb_user
+          POSTGRES_PASSWORD: kb_password
+          POSTGRES_DB: kb_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kb_user -d kb_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Lint with Ruff
+      run: |
+        pip install ruff
+        ruff check app tests evals
+
+    - name: Run tests with pytest
+      env:
+        # В CI база данных доступна на localhost, а не в docker-сети
+        POSTGRES_HOST: localhost
+        POSTGRES_USER: kb_user
+        POSTGRES_PASSWORD: kb_password
+        POSTGRES_DB: kb_db
+        SECRET_KEY: test_secret_key_for_ci
+        OLLAMA_BASE_URL: http://localhost:11434
+        EMBEDDING_MODEL: bge-m3
+        LLM_MODEL: qwen2.5:7b
+        ENVIRONMENT: test
+      run: |
+        # Тесты не должны зависеть от реальной Ollama, мы используем моки
+        pytest tests/ -v

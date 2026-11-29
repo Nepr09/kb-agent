@@ -1,16 +1,18 @@
 import ast
 import operator
-from typing import Dict, Any
+from typing import Any
+
+from ollama import ResponseError
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Document
 from app.rag.search import search_similar_chunks
 
-# ==========================================
+
 # 1. СХЕМЫ АРГУМЕНТОВ (Pydantic) для валидации
-# ==========================================
 class SearchArgs(BaseModel):
     query: str = Field(..., max_length=500, description="Поисковый запрос")
 
@@ -22,7 +24,6 @@ class DocumentInfoArgs(BaseModel):
 
 
 # 2. ОПИСАНИЕ ИНСТРУМЕНТОВ ДЛЯ OLLAMA
-# Это JSON-схемы, которые мы передадим модели qwen2.5.
 TOOLS_SCHEMA = [
     {
         "type": "function",
@@ -68,9 +69,7 @@ TOOLS_SCHEMA = [
     }
 ]
 
-# ==========================================
 # 3. БЕЗОПАСНЫЙ КАЛЬКУЛЯТОР (Без eval)
-# ==========================================
 ALLOWED_OPERATORS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -93,30 +92,23 @@ def _eval_node(node):
 
 def safe_calculator(expression: str) -> str:
     try:
-        # Парсим строку в AST (абстрактное синтаксическое дерево)
         node = ast.parse(expression, mode='eval').body
         result = _eval_node(node)
         return str(result)
-    except Exception:
+    # Ловим только те ошибки, которые могут возникнуть при математике или парсинге
+    except (SyntaxError, TypeError, ValueError, ZeroDivisionError, OverflowError):
         return "Ошибка: неверное математическое выражение."
 
 # 4. ДИСПЕТЧЕР ИНСТРУМЕНТОВ
 async def execute_tool(
     tool_name: str, 
-    args: Dict[str, Any], 
+    args: dict[str, Any], 
     db: AsyncSession, 
-    org_id: str  # <--- БЕРЕМ ИЗ ТОКЕНА, А НЕ ОТ МОДЕЛИ
+    org_id: str
 ) -> str:
-    """
-    Выполняет инструмент по имени. 
-    Здесь мы валидируем аргументы и принудительно внедряем org_id.
-    """
     try:
         if tool_name == "search_documents":
-            # 1. Валидация аргументов через Pydantic
             validated = SearchArgs(**args)
-            
-            # 2. Вызов поиска СТРОГО по org_id из токена
             chunks = await search_similar_chunks(
                 db=db, 
                 org_id=org_id, 
@@ -126,7 +118,6 @@ async def execute_tool(
             if not chunks:
                 return "По вашему запросу ничего не найдено в документах."
             
-            # Формируем текстовый ответ для модели
             result_text = "Найденные фрагменты:\n"
             for c in chunks:
                 result_text += f"- Из файла '{c.document.filename}': {c.text}\n"
@@ -138,10 +129,9 @@ async def execute_tool(
 
         elif tool_name == "get_document_info":
             validated = DocumentInfoArgs(**args)
-            # Проверяем, что документ принадлежит этой организации!
             stmt = select(Document).where(
                 Document.id == validated.document_id, 
-                Document.org_id == org_id # <--- Изоляция данных
+                Document.org_id == org_id
             )
             res = await db.execute(stmt)
             doc = res.scalar_one_or_none()
@@ -155,6 +145,7 @@ async def execute_tool(
 
     except ValidationError:
         return "Ошибка: Неверные аргументы для вызова инструмента."
-    except Exception as e:
-        # В аудит-логе мы запишем полную ошибку, а модели отдадим общую фразу
+    # Ловим ошибки базы данных, ошибки API Ollama и неверные типы данных
+    except (ValueError, KeyError, TypeError, SQLAlchemyError, ResponseError) as e:
+        print(f"Ошибка при выполнении инструмента {tool_name}: {e}")
         return "Произошла ошибка при выполнении инструмента."

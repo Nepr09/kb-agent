@@ -1,17 +1,19 @@
-from typing import List
+
 from ollama import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from app.db.models import Chunk
+
 from app.core.config import settings
+from app.db.models import Chunk
+
 
 async def search_similar_chunks(
     db: AsyncSession, 
     org_id: str, 
     query: str, 
     limit: int = 3
-) -> List[Chunk]:
+) -> list[Chunk]:
     """
     Ищет наиболее похожие чанки по запросу.
     ВАЖНО: Фильтрация по org_id происходит на уровне SQL-запроса.

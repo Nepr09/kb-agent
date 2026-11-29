@@ -1,11 +1,12 @@
-from typing import Annotated, List
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from typing import Annotated
 
-from app.db.session import get_db
-from app.db.models import User, AuditLog
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.api.auth import get_current_user
+from app.db.models import AuditLog, User
+from app.db.session import get_db
 from app.rag.ingest import ingest_text
 from app.schemas import AuditLogResponse
 
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/admin", tags=["Admin"])
 async def upload_document(
     file: Annotated[UploadFile, File(description="Текстовый файл (.txt)")],
     current_user: Annotated[User, Depends(get_current_user)],
-    db: AsyncSession = Depends(get_db)
+    db: Annotated[AsyncSession, Depends(get_db)] 
 ):
     # 1. Проверяем расширение файла
     if not file.filename.endswith(".txt"):
@@ -54,10 +55,10 @@ async def upload_document(
         "filename": document.filename
     }
 
-@router.get("/audit", response_model=List[AuditLogResponse])
+@router.get("/audit", response_model=list[AuditLogResponse])
 async def get_audit_logs(
     current_user: Annotated[User, Depends(get_current_user)],
-    db: AsyncSession = Depends(get_db)
+    db: Annotated[AsyncSession, Depends(get_db)]  # <-- Исправлено
 ):
     # 1. Проверяем, что пользователь - админ
     if not current_user.is_admin:

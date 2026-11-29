@@ -1,10 +1,12 @@
-from typing import List
+
 from ollama import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.db.models import Document, Chunk
-from app.core.config import settings
 
-def split_text(text: str, chunk_size: int = 500, overlap: int = 50) -> List[str]:
+from app.core.config import settings
+from app.db.models import Chunk, Document
+
+
+def split_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
     """
     Разбивает текст на чанки с перекрытием.
     chunk_size - количество символов в чанке.

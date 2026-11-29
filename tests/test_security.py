@@ -1,12 +1,12 @@
-import uuid
 import base64
-import pytest
+import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
+from app.agent.loop import run_agent
 from app.agent.memory import check_suspicious_input
 from app.agent.tools import execute_tool, safe_calculator
-from app.agent.loop import run_agent
-
 
 # 1. ТЕСТЫ ЭВРИСТИЧЕСКОГО ФИЛЬТРА PROMPT INJECTION (memory.py)
 

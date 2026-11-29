@@ -1,5 +1,6 @@
 import pytest
 
+
 @pytest.mark.asyncio
 async def test_register_user(client):
     response = await client.post("/auth/register", json={

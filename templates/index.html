@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KB-Agent Chat</title>
+    <!-- Подключаем Tailwind CSS для стилизации -->
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 h-screen flex flex-col items-center justify-center font-sans">
+
+    <div class="w-full max-w-3xl bg-white rounded-lg shadow-lg flex flex-col h-[80vh]">
+        <!-- Заголовок -->
+        <div class="bg-blue-600 text-white p-4 rounded-t-lg flex justify-between items-center">
+            <h1 class="text-xl font-bold">KB-Agent: ИИ-ассистент</h1>
+            <button id="logoutBtn" class="hidden text-sm bg-blue-700 px-3 py-1 rounded hover:bg-blue-800">Выйти</button>
+        </div>
+
+        <!-- Область чата -->
+        <div id="chatArea" class="flex-1 p-4 overflow-y-auto flex flex-col space-y-4">
+            <!-- Сюда будут добавляться сообщения -->
+            <div class="text-center text-gray-500 mt-10" id="welcomeMsg">
+                Пожалуйста, авторизуйтесь, чтобы начать общение.
+            </div>
+        </div>
+
+        <!-- Поле ввода -->
+        <div class="p-4 border-t flex gap-2">
+            <input type="text" id="questionInput" placeholder="Задайте вопрос..." class="flex-1 border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" disabled>
+            <button id="sendBtn" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50" disabled>Отправить</button>
+        </div>
+    </div>
+
+    <!-- Модальное окно авторизации -->
+    <div id="loginModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center">
+        <div class="bg-white p-6 rounded-lg shadow-xl w-96">
+            <h2 class="text-xl font-bold mb-4">Вход в систему</h2>
+            <input type="email" id="loginEmail" placeholder="Email" class="w-full border p-2 rounded mb-2" value="boss@company.com">
+            <input type="password" id="loginPassword" placeholder="Пароль" class="w-full border p-2 rounded mb-4" value="strongpassword123">
+            <button id="loginBtn" class="w-full bg-blue-600 text-white p-2 rounded hover:bg-blue-700">Войти</button>
+            <p id="loginError" class="text-red-500 text-sm mt-2 hidden"></p>
+        </div>
+    </div>
+
+    <script>
+        const chatArea = document.getElementById('chatArea');
+        const questionInput = document.getElementById('questionInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const loginModal = document.getElementById('loginModal');
+        const loginBtn = document.getElementById('loginBtn');
+        const logoutBtn = document.getElementById('logoutBtn');
+        const welcomeMsg = document.getElementById('welcomeMsg');
+
+        let currentToken = null;
+        let currentSessionId = null;
+
+        // 1. Логика входа
+        loginBtn.addEventListener('click', async () => {
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+            const errorEl = document.getElementById('loginError');
+            
+            // Формируем данные как FormData (стандарт OAuth2)
+            const formData = new URLSearchParams();
+            formData.append('username', email);
+            formData.append('password', password);
+
+            try {
+                const response = await fetch('/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: formData
+                });
+
+                if (!response.ok) throw new Error('Неверный логин или пароль');
+                
+                const data = await response.json();
+                currentToken = data.access_token;
+                
+                // Успешный вход
+                loginModal.classList.add('hidden');
+                logoutBtn.classList.remove('hidden');
+                questionInput.disabled = false;
+                sendBtn.disabled = false;
+                welcomeMsg.style.display = 'none';
+                
+                addMessage('assistant', 'Здравствуйте! Я готов ответить на ваши вопросы по документам компании.');
+                
+            } catch (error) {
+                errorEl.textContent = error.message;
+                errorEl.classList.remove('hidden');
+            }
+        });
+
+        // 2. Выход
+        logoutBtn.addEventListener('click', () => {
+            currentToken = null;
+            currentSessionId = null;
+            chatArea.innerHTML = '<div class="text-center text-gray-500 mt-10" id="welcomeMsg">Пожалуйста, авторизуйтесь, чтобы начать общение.</div>';
+            loginModal.classList.remove('hidden');
+            logoutBtn.classList.add('hidden');
+            questionInput.disabled = true;
+            sendBtn.disabled = true;
+        });
+
+        // 3. Отправка сообщения
+        async function sendMessage() {
+            const question = questionInput.value.trim();
+            if (!question) return;
+
+            addMessage('user', question);
+            questionInput.value = '';
+            questionInput.disabled = true;
+            sendBtn.disabled = true;
+
+            // Показываем индикатор загрузки
+            const loadingId = addMessage('assistant', 'Печатает...');
+
+            try {
+                const response = await fetch('/chat/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${currentToken}`
+                    },
+                    body: JSON.stringify({ 
+                        question: question,
+                        session_id: currentSessionId 
+                    })
+                });
+
+                if (response.status === 401) {
+                    logoutBtn.click();
+                    throw new Error('Сессия истекла, войдите заново');
+                }
+
+                const data = await response.json();
+                
+                // Запоминаем сессию для контекста диалога
+                if (data.session_id) currentSessionId = data.session_id;
+
+                // Заменяем "Печатает..." на реальный ответ
+                document.getElementById(loadingId).innerHTML = formatMarkdown(data.answer);
+                
+            } catch (error) {
+                document.getElementById(loadingId).innerHTML = `<span class="text-red-500">Ошибка: ${error.message}</span>`;
+            } finally {
+                questionInput.disabled = false;
+                sendBtn.disabled = false;
+                questionInput.focus();
+            }
+        }
+
+        // Отправка по Enter
+        questionInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+        sendBtn.addEventListener('click', sendMessage);
+
+        // 4. Вспомогательная функция для добавления сообщений в UI
+        function addMessage(role, text) {
+            const msgDiv = document.createElement('div');
+            const id = 'msg-' + Date.now();
+            msgDiv.id = id;
+            
+            if (role === 'user') {
+                msgDiv.className = 'self-end bg-blue-500 text-white px-4 py-2 rounded-lg max-w-[80%] whitespace-pre-wrap';
+            } else {
+                msgDiv.className = 'self-start bg-gray-200 text-gray-800 px-4 py-2 rounded-lg max-w-[80%] whitespace-pre-wrap';
+            }
+            
+            msgDiv.innerHTML = formatMarkdown(text);
+            chatArea.appendChild(msgDiv);
+            chatArea.scrollTop = chatArea.scrollHeight; // Прокрутка вниз
+            return id;
+        }
+
+        // Простая функция для форматирования (переносы строк)
+        function formatMarkdown(text) {
+            return text.replace(/\n/g, '<br>');
+        }
+    </script>
+</body>
+</html>
