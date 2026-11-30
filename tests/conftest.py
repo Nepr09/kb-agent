@@ -1,26 +1,28 @@
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from httpx import AsyncClient, ASGITransport
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.pool import NullPool
+from sqlalchemy import text  
 
 from app.api.main import app
-from app.core.config import settings
-from app.db.models import Base
 from app.db.session import get_db
+from app.db.models import Base
+from app.core.config import settings
 
-# 1. Используем NullPool, чтобы избежать конфликтов event loop между тестами
+# ИСПОЛЬЗУЕМ ТЕСТОВУЮ БАЗУ
 test_engine = create_async_engine(
-    settings.database_url,
+    settings.test_database_url,  
     echo=False,
     poolclass=NullPool
 )
 TestingSessionLocal = async_sessionmaker(bind=test_engine, class_=AsyncSession, expire_on_commit=False)
 
-# 2. Явно указываем loop_scope="session", чтобы фикстура работала в общем цикле
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
 async def setup_db():
-    """Фикстура уровня сессии: создает таблицы перед тестами и удаляет после."""
+    """Фикстура уровня сессии: создает таблицы в ТЕСТОВОЙ базе перед тестами и удаляет после."""
     async with test_engine.begin() as conn:
+        # Включаем pgvector в тестовой базе (обязательно!)
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield
@@ -29,13 +31,11 @@ async def setup_db():
 
 @pytest_asyncio.fixture
 async def db():
-    """Фикстура для получения тестовой сессии БД."""
     async with TestingSessionLocal() as session:
         yield session
 
 @pytest_asyncio.fixture
 async def client(db):
-    """Фикстура для HTTP-клиента, который ходит прямо в наше приложение."""
     async def override_get_db():
         yield db
 
