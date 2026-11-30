@@ -49,6 +49,15 @@ async def main():
         for q in questions:
             start_time = time.time()
             res = await client.post(f"{BASE_URL}/chat/", headers=headers, json={"question": q["question"]})
+            
+            # --- ОБРАБОТКА RATE LIMIT ---
+            if res.status_code == 429:
+                print(f"[{q['id']}/{len(questions)}] Сработал Rate Limit. Ждем 60 секунд...")
+                await asyncio.sleep(60)
+                start_time = time.time() # Сбрасываем таймер, чтобы не считать время ожидания
+                res = await client.post(f"{BASE_URL}/chat/", headers=headers, json={"question": q["question"]})
+            # ----------------------------
+
             elapsed = time.time() - start_time
             total_time += elapsed
             
