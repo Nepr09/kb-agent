@@ -43,7 +43,7 @@ jobs:
 
     - name: Lint with Ruff
       run: |
-        pip install ruff
+        pip install ruff==0.8.4
         ruff check app tests evals
 
     - name: Run tests with pytest
@@ -53,6 +53,9 @@ jobs:
         POSTGRES_USER: kb_user
         POSTGRES_PASSWORD: kb_password
         POSTGRES_DB: kb_db
+        # Сервисный контейнер создает только kb_db — тесты должны ходить в нее,
+        # иначе подключение к несуществующей kb_db_test падает.
+        POSTGRES_TEST_DB: kb_db
         SECRET_KEY: test_secret_key_for_ci
         OLLAMA_BASE_URL: http://localhost:11434
         EMBEDDING_MODEL: bge-m3

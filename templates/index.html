@@ -34,8 +34,8 @@
     <div id="loginModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center">
         <div class="bg-white p-6 rounded-lg shadow-xl w-96">
             <h2 class="text-xl font-bold mb-4">Вход в систему</h2>
-            <input type="email" id="loginEmail" placeholder="Email" class="w-full border p-2 rounded mb-2" value="boss@company.com">
-            <input type="password" id="loginPassword" placeholder="Пароль" class="w-full border p-2 rounded mb-4" value="strongpassword123">
+            <input type="email" id="loginEmail" placeholder="Email" class="w-full border p-2 rounded mb-2">
+            <input type="password" id="loginPassword" placeholder="Пароль" class="w-full border p-2 rounded mb-4">
             <button id="loginBtn" class="w-full bg-blue-600 text-white p-2 rounded hover:bg-blue-700">Войти</button>
             <p id="loginError" class="text-red-500 text-sm mt-2 hidden"></p>
         </div>
@@ -52,8 +52,8 @@
         const loginPassword = document.getElementById('loginPassword');
         const errorEl = document.getElementById('loginError');
 
-        let currentToken = localStorage.getItem('kb_token');
         let currentSessionId = null;
+        let isAuthenticated = false;
 
         function setAuthenticatedUI(isAuth) {
             if (isAuth) {
@@ -79,10 +79,22 @@
             }
         }
 
-        // Проверяем токен при загрузке страницы
-        if (currentToken) {
-            setAuthenticatedUI(true);
+        // Проверяем сессию по httpOnly-cookie при загрузке страницы.
+        async function checkAuth() {
+            try {
+                const response = await fetch('/auth/me', { credentials: 'same-origin' });
+                if (response.ok) {
+                    isAuthenticated = true;
+                    setAuthenticatedUI(true);
+                    return;
+                }
+            } catch (error) {
+                // Сеть недоступна — просто покажем форму входа.
+            }
+            isAuthenticated = false;
+            setAuthenticatedUI(false);
         }
+        checkAuth();
 
         // 1. Логика входа
         async function handleLogin() {
@@ -102,10 +114,9 @@
 
                 if (!response.ok) throw new Error('Неверный логин или пароль');
 
-                const data = await response.json();
-                currentToken = data.access_token;
-                localStorage.setItem('kb_token', currentToken);
-
+                // Токен приходит и в теле ответа (для API), и в httpOnly-cookie.
+                // В JS его не сохраняем — cookie недоступна скриптам (защита от XSS).
+                isAuthenticated = true;
                 setAuthenticatedUI(true);
             } catch (error) {
                 errorEl.textContent = error.message;
@@ -119,10 +130,17 @@
         });
 
         // 2. Выход
-        logoutBtn.addEventListener('click', () => {
-            currentToken = null;
+        logoutBtn.addEventListener('click', async () => {
+            try {
+                await fetch('/auth/logout', {
+                    method: 'POST',
+                    credentials: 'same-origin'
+                });
+            } catch (error) {
+                // Даже если запрос не прошёл, локально сбрасываем состояние.
+            }
+            isAuthenticated = false;
             currentSessionId = null;
-            localStorage.removeItem('kb_token');
             setAuthenticatedUI(false);
         });
 
@@ -141,10 +159,8 @@
             try {
                 const response = await fetch('/chat/', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${currentToken}`
-                    },
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         question: question,
                         session_id: currentSessionId
@@ -158,6 +174,12 @@
 
                 const data = await response.json();
 
+                // 429/500 и другие ошибки приходят как {"detail": "..."},
+                // раньше в этом случае в чат выводилось "undefined".
+                if (!response.ok) {
+                    throw new Error(data.detail || 'Ошибка сервера');
+                }
+
                 if (data.session_id) currentSessionId = data.session_id;
 
                 const loadingEl = document.getElementById(loadingId);
@@ -170,7 +192,7 @@
                     loadingEl.innerHTML = `<span class="text-red-500">Ошибка: ${error.message}</span>`;
                 }
             } finally {
-                if (currentToken) {
+                if (isAuthenticated) {
                     questionInput.disabled = false;
                     sendBtn.disabled = false;
                     questionInput.focus();
@@ -201,9 +223,20 @@
             return id;
         }
 
-        // Простая функция для форматирования (переносы строк)
+        // Экранирование HTML: ответ модели и текст документов считаются недоверенными
+        function escapeHtml(text) {
+            return String(text).replace(/[&<>"']/g, (ch) => ({
+                '&': '&',
+                '<': '<',
+                '>': '>',
+                '"': '"',
+                "'": '''
+            })[ch]);
+        }
+
+        // Простая функция для форматирования (переносы строк) с защитой от XSS
         function formatMarkdown(text) {
-            return text.replace(/\n/g, '<br>');
+            return escapeHtml(text).replace(/\n/g, '<br>');
         }
     </script>
 </body>

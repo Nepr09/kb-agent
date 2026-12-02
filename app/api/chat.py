@@ -20,10 +20,20 @@ async def chat(
     db: Annotated[AsyncSession, Depends(get_db)]
 ):
     check_question_length(request.question)
-    check_rate_limit(str(current_user.id))
+    await check_rate_limit(str(current_user.id))
 
     current_session_id = request.session_id or uuid.uuid4()
+    sources: list[dict] = []
     answer = await run_agent(
-        db=db, session_id=current_session_id, org_id=current_user.org_id, user_id=current_user.id, question=request.question
+        db=db,
+        session_id=current_session_id,
+        org_id=current_user.org_id,
+        user_id=current_user.id,
+        question=request.question,
+        sources_out=sources,
     )
-    return ChatResponse(answer=answer, session_id=current_session_id, sources=[])
+    return ChatResponse(
+        answer=answer,
+        session_id=current_session_id,
+        sources=sources,
+    )

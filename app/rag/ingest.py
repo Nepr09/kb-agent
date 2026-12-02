@@ -1,3 +1,4 @@
+import asyncio
 import re
 
 from ollama import AsyncClient
@@ -6,9 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.models import Chunk, Document, Employee
 
+# Ограничиваем параллелизм эмбеддингов, чтобы не перегружать Ollama.
+EMBEDDING_CONCURRENCY = 4
+
 
 def split_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
     """Разбивает текст на чанки с перекрытием для RAG."""
+    if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
+        raise ValueError("Некорректные параметры нарезки текста")
     chunks = []
     start = 0
     text_length = len(text)
@@ -20,6 +26,17 @@ def split_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
             chunks.append(chunk)
         start += chunk_size - overlap
     return chunks
+
+
+async def _embed_text(
+    client: AsyncClient, text: str, semaphore: asyncio.Semaphore
+) -> list[float]:
+    async with semaphore:
+        response = await client.embeddings(
+            model=settings.EMBEDDING_MODEL,
+            prompt=text,
+        )
+        return response["embedding"]
 
 def parse_employees(text: str) -> list[dict]:
     """
@@ -77,27 +94,32 @@ async def ingest_text(db: AsyncSession, org_id: str, filename: str, text: str):
             )
             db.add(employee)
 
-    # 3. Режем текст на чанки и получаем эмбеддинги для RAG
+    # 3. Режем текст на чанки и получаем эмбеддинги для RAG.
+    # Запросы идут параллельно (с ограничением), иначе большой файл
+    # обрабатывается последовательно и очень долго.
     text_chunks = split_text(text)
     client = AsyncClient(host=settings.OLLAMA_BASE_URL)
+    semaphore = asyncio.Semaphore(EMBEDDING_CONCURRENCY)
+    embeddings = await asyncio.gather(
+        *(_embed_text(client, chunk_text, semaphore) for chunk_text in text_chunks)
+    )
 
-    for chunk_text in text_chunks:
-        response = await client.embeddings(
-            model=settings.EMBEDDING_MODEL,
-            prompt=chunk_text
+    for chunk_text, embedding in zip(text_chunks, embeddings, strict=True):
+        db.add(
+            Chunk(
+                document_id=document.id,
+                org_id=org_id,
+                text=chunk_text,
+                embedding=embedding,
+            )
         )
-        embedding = response["embedding"]
 
-        chunk = Chunk(
-            document_id=document.id,
-            org_id=org_id,
-            text=chunk_text,
-            embedding=embedding
-        )
-        db.add(chunk)
-
-    # Сохраняем всё разом
-    await db.commit()
+    # Сохраняем всё разом; при ошибке откатываем частично созданный документ.
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     await db.refresh(document)
-    
+
     return document

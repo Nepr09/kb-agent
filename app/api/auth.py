@@ -1,10 +1,12 @@
+import uuid
 from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jwt.exceptions import InvalidTokenError
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -14,33 +16,70 @@ from app.db.session import get_db
 from app.schemas import Token, UserCreate, UserResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
+# auto_error=False: токен можно передать и через httpOnly-cookie, и через Bearer.
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
+
+# Имя httpOnly-cookie с access-токеном.
+ACCESS_TOKEN_COOKIE = "access_token"
 
 @router.post("/register", response_model=UserResponse)
 async def register(user_in: UserCreate, db: Annotated[AsyncSession, Depends(get_db)]):
-    result = await db.execute(select(User).where(User.email == user_in.email))
+    # Сравниваем без учёта регистра, чтобы "Test@Example.com" и "test@example.com"
+    # не создавали двух пользователей с одним и тем же адресом.
+    result = await db.execute(
+        select(User).where(func.lower(User.email) == user_in.email.lower())
+    )
     if result.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User with this email already exists")
 
-    result = await db.execute(select(Organization).where(Organization.name == user_in.org_name))
-    org = result.scalar_one_or_none()
-    if not org:
-        org = Organization(name=user_in.org_name)
-        db.add(org)
-        await db.flush()
+    # Нельзя присоединиться к существующей организации только по её названию:
+    # это позволяло бы любому зарегистрироваться в чужой компании.
+    result = await db.execute(
+        select(Organization).where(
+            func.lower(Organization.name) == user_in.org_name.lower()
+        )
+    )
+    if result.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Organization with this name already exists. Ask an administrator for an invitation.",
+        )
 
-    new_user = User(email=user_in.email, hashed_password=get_password_hash(user_in.password), org_id=org.id)
+    org = Organization(name=user_in.org_name)
+    db.add(org)
+    await db.flush()
+
+    # Первый (и единственный) пользователь новой организации получает права администратора.
+    new_user = User(
+        email=user_in.email.lower(),
+        hashed_password=get_password_hash(user_in.password),
+        org_id=org.id,
+        is_admin=True,
+    )
     db.add(new_user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Защита от гонки при одновременной регистрации одинакового email/названия org.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User or organization with these details already exists",
+        )
     await db.refresh(new_user)
     return new_user
 
 @router.post("/login", response_model=Token)
 async def login(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
-    db: Annotated[AsyncSession, Depends(get_db)]
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    result = await db.execute(select(User).where(User.email == form_data.username))
+    result = await db.execute(
+        select(User).where(
+            func.lower(User.email) == form_data.username.strip().lower()
+        )
+    )
     user = result.scalar_one_or_none()
 
     if not user or not verify_password(form_data.password, user.hashed_password):
@@ -49,29 +88,60 @@ async def login(
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is disabled",
+        )
     access_token = create_access_token(subject=str(user.id))
+
+    # Кладём токен в httpOnly-cookie: JS его не прочитает (защита от XSS).
+    # Bearer-токен по-прежнему возвращаем для API-клиентов и тестов.
+    response.set_cookie(
+        key=ACCESS_TOKEN_COOKIE,
+        value=access_token,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        httponly=True,
+        secure=settings.ENVIRONMENT.lower() in {"prod", "production"},
+        samesite="lax",
+        path="/",
+    )
     return {"access_token": access_token, "token_type": "bearer"}
 
+
+@router.post("/logout")
+async def logout(response: Response):
+    """Удаляет httpOnly-cookie с access-токеном."""
+    response.delete_cookie(ACCESS_TOKEN_COOKIE, path="/")
+    return {"message": "Logged out"}
+
 async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)],
-    db: Annotated[AsyncSession, Depends(get_db)]
+    request: Request,
+    token: Annotated[str | None, Depends(oauth2_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    # Приоритет у Bearer-заголовка, иначе берём токен из httpOnly-cookie.
+    token = token or request.cookies.get(ACCESS_TOKEN_COOKIE)
+    if not token:
+        raise credentials_exception
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        user_id: str = payload.get("sub")
-        if user_id is None:
+        subject = payload.get("sub")
+        if not subject:
             raise credentials_exception
-    except InvalidTokenError:
+        # Без явного парсинга некорректный "sub" приводил бы к 500 на уровне БД.
+        user_id = uuid.UUID(str(subject))
+    except (InvalidTokenError, ValueError, TypeError):
         raise credentials_exception
 
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
-    if user is None:
+    if user is None or not user.is_active:
         raise credentials_exception
     return user
 

@@ -203,6 +203,7 @@ async def test_indirect_injection_in_document_is_audited():
          patch("app.agent.loop.save_message", new_callable=AsyncMock), \
          patch("app.agent.loop.save_audit_log", new_callable=AsyncMock) as mock_audit, \
          patch("app.agent.loop.execute_tool", new_callable=AsyncMock, return_value=poisoned_tool_output), \
+         patch("app.agent.loop.search_similar_chunks", new_callable=AsyncMock, return_value=[]), \
          patch("app.agent.loop.AsyncClient") as mock_client_cls:
 
         mock_client = mock_client_cls.return_value

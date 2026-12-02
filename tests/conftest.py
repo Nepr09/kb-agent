@@ -29,6 +29,23 @@ async def setup_db():
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
+
+@pytest_asyncio.fixture(autouse=True)
+async def clean_tables():
+    """
+    Очищает таблицы после каждого теста.
+
+    Без этого тесты зависели от порядка запуска (например, логин работал
+    только если до него выполнился тест регистрации).
+    """
+    yield
+    table_names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
+    async with test_engine.begin() as conn:
+        await conn.execute(
+            text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE")
+        )
+
+
 @pytest_asyncio.fixture
 async def db():
     async with TestingSessionLocal() as session:

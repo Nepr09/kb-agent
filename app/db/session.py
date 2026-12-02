@@ -8,7 +8,13 @@ from app.core.config import settings
 engine = create_async_engine(
     settings.database_url,
     echo=settings.ENVIRONMENT == "development",
-    future=True
+    future=True,
+    # Переподключаемся, если соединение «протухло» (рестарт/сеть),
+    # и ограничиваем размер пула, чтобы не исчерпать лимит PostgreSQL.
+    pool_pre_ping=True,
+    pool_size=5,
+    max_overflow=10,
+    pool_recycle=1800,
 )
 
 # Фабрика сессий
