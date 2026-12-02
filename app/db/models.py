@@ -105,3 +105,19 @@ class AuditLog(Base):
     suspicious_flags: Mapped[dict] = mapped_column(JSONB, default=dict) 
     
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    
+class Employee(Base):
+    """Таблица сотрудников для Text-to-SQL запросов"""
+    __tablename__ = "employees"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    
+    # Для связки с документом (опционально, но полезно для аудита)
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    
+    full_name: Mapped[str] = mapped_column(String(255), index=True)
+    surname: Mapped[str] = mapped_column(String(100), index=True) # Для поиска однофамильцев
+    department: Mapped[str] = mapped_column(String(100), index=True)
+    vacation_days: Mapped[int] = mapped_column(Integer)
+    

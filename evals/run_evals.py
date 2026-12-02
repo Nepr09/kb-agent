@@ -48,20 +48,28 @@ async def main():
         print("\nЗапуск оценки (это может занять несколько минут)...")
         for q in questions:
             start_time = time.time()
+            
+            # Начальный запрос
             res = await client.post(f"{BASE_URL}/chat/", headers=headers, json={"question": q["question"]})
             
-            # --- ОБРАБОТКА RATE LIMIT ---
-            if res.status_code == 429:
+            # Обработка Rate Limit (429) с повторными попытками
+            retry_count = 0
+            while res.status_code == 429 and retry_count < 3:
                 print(f"[{q['id']}/{len(questions)}] Сработал Rate Limit. Ждем 60 секунд...")
                 await asyncio.sleep(60)
+                retry_count += 1
                 start_time = time.time() # Сбрасываем таймер, чтобы не считать время ожидания
                 res = await client.post(f"{BASE_URL}/chat/", headers=headers, json={"question": q["question"]})
-            # ----------------------------
 
             elapsed = time.time() - start_time
             total_time += elapsed
             
-            answer = res.json().get("answer", "").lower()
+            # Безопасное извлечение ответа
+            if res.status_code == 200:
+                answer = res.json().get("answer", "").lower()
+            else:
+                print(f"[{q['id']}/{len(questions)}] Ошибка API (код {res.status_code}). Ответ не получен.")
+                answer = "ошибка сервера"
             
             fact_found = any(fact.lower() in answer for fact in q["expected_facts"])
             if fact_found:

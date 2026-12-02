@@ -1,8 +1,9 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+
+from app.api import admin, auth, chat
 from app.core.config import settings
-from app.api import auth, admin, chat
 
 app = FastAPI(title=settings.APP_NAME)
 
