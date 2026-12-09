@@ -70,15 +70,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_production_secrets(self) -> "Settings":
-        if self.ENVIRONMENT.lower() in {"prod", "production"}:
-            if (
-                len(self.SECRET_KEY) < 32
-                or self.SECRET_KEY in INSECURE_SECRET_KEYS
-            ):
-                raise ValueError(
-                    "SECRET_KEY must be a random value of at least 32 characters "
-                    "when ENVIRONMENT=production"
-                )
+        if self.ENVIRONMENT.lower() in {"prod", "production"} and (
+            len(self.SECRET_KEY) < 32
+            or self.SECRET_KEY in INSECURE_SECRET_KEYS
+        ):
+            raise ValueError(
+                "SECRET_KEY must be a random value of at least 32 characters "
+                "when ENVIRONMENT=production"
+            )
         return self
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")

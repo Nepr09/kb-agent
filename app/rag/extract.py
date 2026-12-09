@@ -43,7 +43,7 @@ def _extract_pdf(content: bytes) -> str:
 
     try:
         reader = PdfReader(io.BytesIO(content))
-    except Exception as exc:  # noqa: BLE001 - битый PDF
+    except Exception as exc:
         raise ValueError("Не удалось прочитать PDF-файл") from exc
 
     if len(reader.pages) > MAX_PDF_PAGES:
@@ -53,7 +53,7 @@ def _extract_pdf(content: bytes) -> str:
         try:
             if not reader.decrypt(""):
                 raise ValueError("PDF защищён паролем")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise ValueError("PDF защищён паролем") from exc
 
     pages: list[str] = []
@@ -131,7 +131,7 @@ def _extract_docx(content: bytes) -> str:
 
     try:
         document = docx.Document(io.BytesIO(content))
-    except Exception as exc:  # noqa: BLE001 - битый DOCX
+    except Exception as exc:
         raise ValueError("Не удалось прочитать DOCX-файл") from exc
 
     parts = [p.text for p in document.paragraphs if p.text.strip()]

@@ -513,7 +513,7 @@ async def execute_tool(
     except (KeyError, TypeError, SQLAlchemyError, ResponseError) as e:
         logger.error("Ошибка при выполнении инструмента %s: %s", tool_name, e)
         return f"Ошибка при выполнении инструмента {tool_name}. Проверь синтаксис запроса."
-    except Exception:  # noqa: BLE001 - агент не должен падать из-за одного инструмента
+    except Exception:
         # Например, недоступен Ollama при построении эмбеддинга: возвращаем
         # модели управляемую ошибку, чтобы она могла продолжить диалог.
         logger.exception("Непредвиденная ошибка инструмента %s", tool_name)

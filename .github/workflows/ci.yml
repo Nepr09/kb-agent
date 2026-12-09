@@ -42,9 +42,8 @@ jobs:
         pip install -r requirements-dev.txt
 
     - name: Lint with Ruff
-      run: |
-        pip install ruff==0.8.4
-        ruff check app tests evals
+      # Версия ruff зафиксирована в requirements-dev.txt (ставится выше).
+      run: ruff check .
 
     - name: Audit dependencies
       run: |
