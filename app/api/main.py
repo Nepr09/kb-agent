@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 
@@ -7,7 +7,27 @@ from app.api import admin, auth, chat
 from app.core.config import settings
 from app.db.session import async_session_maker
 
+# 10 МБ файл + запас на multipart-обвязку.
+MAX_REQUEST_BODY_BYTES = 12 * 1024 * 1024
+
 app = FastAPI(title=settings.APP_NAME)
+
+
+@app.middleware("http")
+async def limit_request_body(request: Request, call_next):
+    """Отклоняет слишком большие тела запросов до их чтения (защита от DoS)."""
+    if request.method in {"POST", "PUT", "PATCH"}:
+        content_length = request.headers.get("content-length")
+        if (
+            content_length
+            and content_length.isdigit()
+            and int(content_length) > MAX_REQUEST_BODY_BYTES
+        ):
+            return JSONResponse(
+                status_code=413,
+                content={"detail": "Request body is too large"},
+            )
+    return await call_next(request)
 
 # Подключаем шаблоны (папка templates в корне проекта)
 templates = Jinja2Templates(directory="templates")

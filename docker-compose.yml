@@ -17,8 +17,10 @@ services:
     image: redis:7-alpine
     container_name: kb_agent_redis
     restart: unless-stopped
+    # Redis всегда с паролем (значение по умолчанию — только для локалки).
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-kb_redis_pass}"]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-kb_redis_pass}", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -31,7 +33,7 @@ services:
     environment:
       # Распределённый rate limit. Если Redis недоступен, приложение
       # автоматически перейдёт на лимит в памяти.
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:-kb_redis_pass}@redis:6379/0
     restart: unless-stopped
     init: true
     ports:

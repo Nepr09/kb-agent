@@ -13,6 +13,10 @@ MAX_QUESTION_LENGTH = 1000
 
 # Логин ограничиваем жёстче — защита от перебора паролей.
 LOGIN_RATE_LIMIT_MAX_REQUESTS = 5
+# Дополнительный лимит логина по IP (перебор по многим аккаунтам).
+LOGIN_IP_RATE_LIMIT_MAX_REQUESTS = 20
+# Регистрация создаёт организацию — ограничиваем создание аккаунтов.
+REGISTER_RATE_LIMIT_MAX_REQUESTS = 5
 # Загрузка документов запускает эмбеддинги, поэтому тоже лимитируется.
 UPLOAD_RATE_LIMIT_MAX_REQUESTS = 10
 
@@ -161,6 +165,24 @@ async def check_login_rate_limit(identifier: str) -> None:
         identifier,
         max_requests=LOGIN_RATE_LIMIT_MAX_REQUESTS,
         prefix="login",
+    )
+
+
+async def check_ip_rate_limit(ip_address: str) -> None:
+    """Глобальный лимит попыток входа с одного IP (перебор по многим аккаунтам)."""
+    await check_rate_limit(
+        ip_address,
+        max_requests=LOGIN_IP_RATE_LIMIT_MAX_REQUESTS,
+        prefix="login-ip",
+    )
+
+
+async def check_register_rate_limit(ip_address: str) -> None:
+    """Ограничивает создание аккаунтов/организаций с одного IP."""
+    await check_rate_limit(
+        ip_address,
+        max_requests=REGISTER_RATE_LIMIT_MAX_REQUESTS,
+        prefix="register",
     )
 
 

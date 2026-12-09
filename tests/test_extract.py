@@ -1,10 +1,12 @@
 import io
+import time
+import zipfile
 from unittest.mock import AsyncMock
 
 import pytest
 from docx import Document as DocxDocument
 
-from app.rag.extract import extract_text
+from app.rag.extract import extract_text, extract_text_async
 
 PASSWORD = "password123"
 
@@ -87,6 +89,22 @@ def test_extract_unsupported_extension():
 def test_extract_empty_text():
     with pytest.raises(ValueError):
         extract_text("empty.txt", b"   \n\t ")
+
+
+def test_extract_docx_rejects_zip_bomb(mocker):
+    mocker.patch("app.rag.extract.MAX_UNCOMPRESSED_BYTES", 10)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("big.txt", "x" * 1000)
+    with pytest.raises(ValueError):
+        extract_text("bomb.docx", buffer.getvalue())
+
+
+@pytest.mark.asyncio
+async def test_extract_text_async_timeout(mocker):
+    mocker.patch("app.rag.extract.extract_text", side_effect=lambda *a, **k: time.sleep(1))
+    with pytest.raises(ValueError):
+        await extract_text_async("slow.txt", b"x", timeout=0.01)
 
 
 @pytest.fixture

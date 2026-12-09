@@ -1,6 +1,8 @@
 import asyncio
 import os
+from unittest.mock import AsyncMock
 
+import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
@@ -23,6 +25,24 @@ test_engine = create_async_engine(
 TestingSessionLocal = async_sessionmaker(
     bind=test_engine, class_=AsyncSession, expire_on_commit=False
 )
+
+
+@pytest.fixture(autouse=True)
+def disable_rate_limits(mocker):
+    """
+    Отключает rate limit в тестах.
+
+    Тесты шлют много запросов с одного IP, поэтому реальные лимиты
+    (регистрация/логин/чат/загрузка) давали бы ложные 429.
+    """
+    for target in (
+        "app.api.auth.check_ip_rate_limit",
+        "app.api.auth.check_login_rate_limit",
+        "app.api.auth.check_register_rate_limit",
+        "app.api.chat.check_rate_limit",
+        "app.api.admin.check_upload_rate_limit",
+    ):
+        mocker.patch(target, new_callable=AsyncMock)
 
 
 def _run_migrations(action: str) -> None:

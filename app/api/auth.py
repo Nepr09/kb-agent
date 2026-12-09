@@ -10,7 +10,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.limits import check_login_rate_limit
+from app.core.limits import (
+    check_ip_rate_limit,
+    check_login_rate_limit,
+    check_register_rate_limit,
+)
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.models import Organization, User
 from app.db.session import get_db
@@ -24,7 +28,14 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 ACCESS_TOKEN_COOKIE = "access_token"
 
 @router.post("/register", response_model=UserResponse)
-async def register(user_in: UserCreate, db: Annotated[AsyncSession, Depends(get_db)]):
+async def register(
+    request: Request,
+    user_in: UserCreate,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    # Ограничиваем массовое создание аккаунтов/организаций с одного IP.
+    client_host = request.client.host if request.client else "unknown"
+    await check_register_rate_limit(client_host)
     # Сравниваем без учёта регистра, чтобы "Test@Example.com" и "test@example.com"
     # не создавали двух пользователей с одним и тем же адресом.
     result = await db.execute(
@@ -77,8 +88,9 @@ async def login(
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    # Ограничиваем перебор паролей: ключ = IP + email.
+    # Ограничиваем перебор паролей: ключ = IP + email, плюс общий лимит по IP.
     client_host = request.client.host if request.client else "unknown"
+    await check_ip_rate_limit(client_host)
     await check_login_rate_limit(
         f"{client_host}:{form_data.username.strip().lower()}"
     )

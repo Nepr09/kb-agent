@@ -23,7 +23,7 @@ from app.core.config import settings
 from app.core.limits import check_upload_rate_limit
 from app.db.models import AuditLog, Chunk, Document, User
 from app.db.session import get_db
-from app.rag.extract import SUPPORTED_EXTENSIONS, extract_text
+from app.rag.extract import SUPPORTED_EXTENSIONS, extract_text_async
 from app.rag.ingest import EMBEDDING_CONCURRENCY, _embed_text, ingest_text
 from app.schemas import AuditLogResponse, DocumentResponse
 
@@ -95,7 +95,7 @@ async def upload_document(
         )
 
     try:
-        text = extract_text(filename, content)
+        text = await extract_text_async(filename, content)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

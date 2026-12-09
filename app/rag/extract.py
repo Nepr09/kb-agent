@@ -6,13 +6,22 @@
 - .docx — через python-docx (абзацы + таблицы);
 - .doc — через системную утилиту antiword (legacy-формат).
 """
+import asyncio
 import io
 import os
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".pdf", ".docx", ".doc"}
+
+# Жёсткий таймаут на разбор одного файла (защита от «зависших» крафтнутых PDF/DOCX).
+EXTRACT_TIMEOUT_SECONDS = 20
+# Защита от decompression-бомбы в DOCX (zip): суммарный распакованный размер.
+MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+# Ограничение числа страниц PDF, чтобы не парсить бесконечный документ.
+MAX_PDF_PAGES = 2000
 
 
 def _extract_txt(content: bytes) -> str:
@@ -35,6 +44,9 @@ def _extract_pdf(content: bytes) -> str:
     except Exception as exc:  # noqa: BLE001 - битый PDF
         raise ValueError("Не удалось прочитать PDF-файл") from exc
 
+    if len(reader.pages) > MAX_PDF_PAGES:
+        raise ValueError(f"PDF слишком большой: максимум {MAX_PDF_PAGES} страниц")
+
     if reader.is_encrypted:
         try:
             if not reader.decrypt(""):
@@ -53,11 +65,24 @@ def _extract_pdf(content: bytes) -> str:
     return "\n".join(pages)
 
 
+def _check_zip_bomb(content: bytes) -> None:
+    """Отклоняет DOCX, который после распаковки даёт слишком большой объём."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            total = sum(info.file_size for info in archive.infolist())
+    except zipfile.BadZipFile:
+        return  # не zip — пусть парсер вернёт свою ошибку
+    if total > MAX_UNCOMPRESSED_BYTES:
+        raise ValueError("Файл слишком большой после распаковки")
+
+
 def _extract_docx(content: bytes) -> str:
     try:
         import docx
     except ImportError as exc:  # pragma: no cover - зависит от окружения
         raise ValueError("Для чтения DOCX требуется пакет python-docx") from exc
+
+    _check_zip_bomb(content)
 
     try:
         document = docx.Document(io.BytesIO(content))
@@ -85,7 +110,7 @@ def _extract_doc(content: bytes) -> str:
         result = subprocess.run(
             ["antiword", temp_path],
             capture_output=True,
-            timeout=30,
+            timeout=EXTRACT_TIMEOUT_SECONDS,
             check=False,
         )
     except FileNotFoundError as exc:
@@ -103,6 +128,27 @@ def _extract_doc(content: bytes) -> str:
     if result.returncode != 0:
         raise ValueError("Не удалось прочитать .doc файл")
     return result.stdout.decode("utf-8", errors="replace")
+
+
+async def extract_text_async(
+    filename: str, content: bytes, timeout: float = EXTRACT_TIMEOUT_SECONDS
+) -> str:
+    """
+    Асинхронная обёртка над extract_text.
+
+    Тяжёлый синхронный разбор (pypdf/python-docx/antiword) выполняется в
+    отдельном потоке, чтобы не блокировать event loop, и ограничивается
+    по времени.
+    """
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(extract_text, filename, content),
+            timeout=timeout,
+        )
+    except TimeoutError as exc:
+        raise ValueError(
+            "Превышено время обработки файла (возможно, файл повреждён)"
+        ) from exc
 
 
 def extract_text(filename: str, content: bytes) -> str:

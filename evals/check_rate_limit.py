@@ -29,8 +29,9 @@ async def main() -> None:
 
     print(f"разрешено запросов: {allowed}")
     if client is not None:
-        exists = await client.exists(f"ratelimit:{user_id}")
-        print(f"ключ ratelimit:{user_id} существует: {bool(exists)}")
+        key = f"ratelimit:chat:{user_id}"
+        exists = await client.exists(key)
+        print(f"ключ {key} существует: {bool(exists)}")
 
 
 if __name__ == "__main__":
