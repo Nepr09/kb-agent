@@ -437,4 +437,4 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml:1)) на p
 
 ## Лицензия
 
-Учебный/внутренний проект. Добавьте файл `LICENSE`, если планируете распространять код.
+Проект распространяется под лицензией **MIT** — см. файл [`LICENSE`](LICENSE:1).
