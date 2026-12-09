@@ -4,21 +4,26 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import bcrypt
 import jwt
-from passlib.context import CryptContext
 
 from app.core.config import settings
 
-# Настраиваем контекст для хэширования (используем bcrypt)
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# bcrypt напрямую (passlib не поддерживается и конфликтует с bcrypt>=4.1).
+# Хэши формата $2b$ от passlib остаются совместимыми.
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Проверяет, совпадает ли введенный пароль с хэшем в БД."""
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        return bcrypt.checkpw(
+            plain_password.encode("utf-8"), hashed_password.encode("utf-8")
+        )
+    except (ValueError, TypeError):
+        return False
 
 def get_password_hash(password: str) -> str:
     """Создает bcrypt-хэш из пароля."""
-    return pwd_context.hash(password)
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 def new_refresh_token() -> str:
     """Генерирует криптостойкий refresh-токен (хранится в БД только в виде хэша)."""

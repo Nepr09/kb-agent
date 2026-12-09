@@ -9,12 +9,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 ARG INSTALL_DEV=false
 
 # Устанавливаем системные зависимости.
-# antiword нужен для чтения legacy-формата .doc.
+# antiword — чтение legacy .doc; tesseract+poppler — OCR сканированных PDF.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     libpq-dev \
     curl \
     antiword \
+    tesseract-ocr \
+    tesseract-ocr-rus \
+    poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

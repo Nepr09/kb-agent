@@ -14,6 +14,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from app.core.config import settings
+
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".pdf", ".docx", ".doc"}
 
 # Жёсткий таймаут на разбор одного файла (защита от «зависших» крафтнутых PDF/DOCX).
@@ -62,7 +64,50 @@ def _extract_pdf(content: bytes) -> str:
             text = ""
         if text.strip():
             pages.append(text)
-    return "\n".join(pages)
+
+    extracted = "\n".join(pages)
+    if not extracted.strip():
+        # Скан без текстового слоя — пробуем OCR (если доступен).
+        extracted = _ocr_pdf(content)
+    return extracted
+
+
+def _ocr_pdf(content: bytes) -> str:
+    """
+    OCR для сканированных PDF.
+
+    Требует системные `tesseract` и `poppler` (pdf2image). Если они недоступны
+    или OCR выключен, возвращает пустую строку — вызывающий код отдаст ошибку.
+    """
+    if not settings.OCR_ENABLED:
+        return ""
+
+    try:
+        import pdf2image
+        import pytesseract
+    except ImportError:  # pragma: no cover - зависит от окружения
+        return ""
+
+    try:
+        images = pdf2image.convert_from_bytes(
+            content,
+            first_page=1,
+            last_page=settings.OCR_MAX_PAGES,
+        )
+    except Exception:  # noqa: BLE001 - нет poppler/битый файл
+        return ""
+
+    parts: list[str] = []
+    for image in images:
+        try:
+            text = pytesseract.image_to_string(
+                image, lang=settings.OCR_LANGUAGES
+            )
+        except Exception:  # noqa: BLE001 - нет tesseract/языка
+            return ""
+        if text.strip():
+            parts.append(text)
+    return "\n".join(parts)
 
 
 def _check_zip_bomb(content: bytes) -> None:

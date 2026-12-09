@@ -38,10 +38,15 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # Ollama 
+    # Ollama
     OLLAMA_BASE_URL: str
     EMBEDDING_MODEL: str
     LLM_MODEL: str
+
+    # OCR для сканированных PDF (требует tesseract + poppler в системе).
+    OCR_ENABLED: bool = True
+    OCR_LANGUAGES: str = "rus+eng"
+    OCR_MAX_PAGES: int = 10
 
     def _build_database_url(self, database: str) -> str:
         # quote_plus экранирует спецсимволы (@, :, /) в логине и пароле,

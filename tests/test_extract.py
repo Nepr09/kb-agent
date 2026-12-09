@@ -81,6 +81,13 @@ def test_extract_pdf():
     assert "Hello" in text
 
 
+def test_pdf_ocr_fallback_used_for_scanned_doc(mocker):
+    # PDF без текстового слоя -> вызывается OCR-фолбэк.
+    mocker.patch("app.rag.extract._ocr_pdf", return_value="Распознанный текст")
+    text = extract_text("scan.pdf", _minimal_pdf(""))
+    assert text == "Распознанный текст"
+
+
 def test_extract_unsupported_extension():
     with pytest.raises(ValueError):
         extract_text("malware.exe", b"MZ")
