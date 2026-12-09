@@ -1,0 +1,29 @@
+# VCS и CI
+.git
+.github
+
+# Виртуальные окружения и кэши Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Секреты (никогда не должны попадать в образ)
+.env
+.env.local
+
+# Локальные модели Ollama (большие файлы)
+*.gguf
+Modelfile
+
+# Редакторы
+.vscode/
+.idea/
+
+# Прочее
+*.log
+.coverage
+htmlcov/

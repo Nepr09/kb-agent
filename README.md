@@ -101,7 +101,7 @@ Text-to-SQL запросы к таблице сотрудников, ведёт 
 - **SQLAlchemy 2.0 (async)** + **asyncpg**, **Alembic**
 - **PostgreSQL 16** + **pgvector** (эмбеддинги, размерность 1024)
 - **Ollama** — локальные LLM и эмбеддинги (`qwen2.5:7b`, `bge-m3` по умолчанию)
-- **PyJWT**, **passlib/bcrypt**
+- **PyJWT**, **bcrypt**
 - **pytest**, **pytest-asyncio**, **httpx**, **ruff**
 - **Docker / Docker Compose**
 
@@ -277,7 +277,9 @@ docker compose exec app alembic upgrade head
 | Метод | Путь | Описание |
 |---|---|---|
 | `POST` | `/auth/register` | регистрация; создаёт организацию, первый пользователь — админ |
-| `POST` | `/auth/login` | OAuth2 password flow, возвращает `access_token` |
+| `POST` | `/auth/login` | OAuth2 password flow, возвращает `access_token` и refresh-токен |
+| `POST` | `/auth/refresh` | обмен refresh-токена на новую пару токенов (с ротацией) |
+| `POST` | `/auth/logout` | отзыв refresh-токена |
 | `GET` | `/auth/me` | данные текущего пользователя |
 
 Пример регистрации:
@@ -324,8 +326,11 @@ curl -X POST http://localhost:8000/chat/ \
 
 | Метод | Путь | Описание |
 |---|---|---|
-| `POST` | `/admin/documents` | загрузка `.txt` документа (только админ) |
-| `GET` | `/admin/audit` | последние 50 записей аудита организации (только админ) |
+| `POST` | `/admin/documents` | загрузка документа `.txt`/`.md`/`.pdf`/`.docx`/`.doc` (только админ) |
+| `GET` | `/admin/documents` | список документов организации (только админ) |
+| `DELETE` | `/admin/documents/{id}` | удаление документа и его чанков (только админ) |
+| `POST` | `/admin/documents/{id}/reindex` | переиндексация документа (только админ) |
+| `GET` | `/admin/audit` | записи аудита организации с пагинацией (только админ) |
 
 ```bash
 curl -X POST http://localhost:8000/admin/documents \
@@ -387,12 +392,14 @@ curl -X POST http://localhost:8000/admin/documents \
 pytest tests/ -v
 
 # линтер
-pip install ruff==0.8.4
+pip install ruff==0.17.6
 ruff check app tests evals
 ```
 
 Файлы тестов: [`tests/test_auth.py`](tests/test_auth.py:1), [`tests/test_rag.py`](tests/test_rag.py:1),
-[`tests/test_security.py`](tests/test_security.py:1).
+[`tests/test_security.py`](tests/test_security.py:1), [`tests/test_sql_validator.py`](tests/test_sql_validator.py:1),
+[`tests/test_extract.py`](tests/test_extract.py:1), [`tests/test_p1.py`](tests/test_p1.py:1),
+[`tests/test_agent_messages.py`](tests/test_agent_messages.py:1).
 
 ---
 
