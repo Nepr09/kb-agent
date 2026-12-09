@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 🔒 Сообщить об уязвимости (приватно)
+    url: https://github.com/OWNER/REPO/security/advisories/new
+    about: Пожалуйста, не создавайте публичный issue для проблем безопасности — см. SECURITY.md.
+  - name: 📖 Документация и запуск
+    url: https://github.com/OWNER/REPO/blob/master/README.md
+    about: Инструкция по установке, API и переменные окружения.

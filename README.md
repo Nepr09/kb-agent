@@ -1,5 +1,12 @@
 # KB-Agent — ИИ-ассистент по базе знаний компании
 
+[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.11-blue)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.166-009688)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+
 Многопользовательский RAG-ассистент с агентным циклом на локальной LLM (Ollama).
 Отвечает на вопросы сотрудников строго по документам организации, умеет выполнять
 Text-to-SQL запросы к таблице сотрудников, ведёт историю диалога и аудит действий агента.
@@ -24,6 +31,7 @@ Text-to-SQL запросы к таблице сотрудников, ведёт 
 - [Тесты и линтер](#тесты-и-линтер)
 - [Оценка качества (Evals)](#оценка-качества-evals)
 - [CI](#ci)
+- [Участие в разработке](#участие-в-разработке)
 
 ---
 
@@ -432,6 +440,13 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml:1)) на p
 2. устанавливает зависимости и `ruff`;
 3. запускает `ruff check app tests evals`;
 4. запускает `pytest tests/ -v` с переменными окружения CI.
+
+---
+
+## Участие в разработке
+
+- Правила и настройка окружения — [CONTRIBUTING.md](CONTRIBUTING.md).
+- Политика безопасности и порядок сообщения об уязвимостях — [SECURITY.md](SECURITY.md).
 
 ---
 
