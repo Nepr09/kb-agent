@@ -17,3 +17,7 @@ __pycache__/
 # Ollama models
 *.gguf
 Modelfile
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
