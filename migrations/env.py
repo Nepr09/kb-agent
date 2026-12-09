@@ -1,11 +1,11 @@
 import asyncio
+import os
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
-
-from alembic import context
 
 # Импортируем наши настройки и модели
 from app.core.config import settings
@@ -14,8 +14,10 @@ from app.db.models import Base
 # this is the Alembic Config object
 config = context.config
 
-# Устанавливаем URL базы данных динамически из нашего .env
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# Устанавливаем URL базы данных динамически из нашего .env.
+# ALEMBIC_DATABASE_URL позволяет тестам прогонять миграции на тестовой БД.
+database_url = os.getenv("ALEMBIC_DATABASE_URL") or settings.database_url
+config.set_main_option("sqlalchemy.url", database_url)
 
 # Interpret the config file for Python logging.
 if config.config_file_name is not None:

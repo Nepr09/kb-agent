@@ -18,7 +18,6 @@ from app.core.config import settings
 from app.db.models import Document
 from app.rag.search import search_similar_chunks
 
-
 # Сколько фрагментов документов отдавать агенту (совпадает с ожиданиями тестов).
 SEARCH_RESULT_LIMIT = 3
 
@@ -88,7 +87,7 @@ TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "query_sql",
-            "description": "Выполняет SQL-запрос (только SELECT) к таблице employees (сотрудники). Используй для поиска сотрудников, ФИО, отделов, отпусков и подсчетов. Колонки: full_name, surname, department, vacation_days.",
+            "description": "Выполняет SQL-запрос (только SELECT) к таблице employees (сотрудники). Используй для любых вопросов о сотрудниках: количество (count), список, отдел, дни отпуска, суммы и средние. Колонки: full_name, surname, department, vacation_days.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -180,7 +179,7 @@ _ALLOWED_FUNCTIONS = {
     "rtrim", "round", "abs", "ceil", "ceiling", "floor", "cast", "extract",
     "date_part", "date_trunc", "now", "current_date", "current_timestamp",
     "concat", "substring", "replace", "position", "strpos", "age", "to_char",
-    "to_date", "to_number",
+    "to_date", "to_number", "string_agg", "array_agg",
 }
 
 _ALLOWED_COLUMNS = {
@@ -205,11 +204,17 @@ _STR_PLACEHOLDER_RE = re.compile(r"__STR_(\d+)__")
 
 # Захватываем необязательный алиас таблицы employees, чтобы корректно
 # подставить фильтр по org_id и не сломать синтаксис.
+#
+# ВАЖНО: имя таблицы может быть в кавычках ("employees") — это тоже валидный
+# идентификатор в PostgreSQL. Раньше regex ловил только голое `employees`, из-за
+# чего `FROM "employees"` обходил фильтр org_id (межарендаторная утечка).
+# Группа 1 — keyword, группа 2 — имя таблицы, группа 3 — необязательный алиас
+# (может быть в кавычках).
 _EMPLOYEES_REF_RE = re.compile(
-    r"\b(FROM|JOIN)\s+employees\b"
+    r"\b(FROM|JOIN)\s+\"?(employees)\b\"?"
     r"(?:\s+(?:AS\s+)?"
     r"(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ON|ORDER|GROUP|HAVING|LIMIT|OFFSET|USING)\b)"
-    r"([^\W\d]\w*))?",
+    r"(\"[^\"]+\"|[^\W\d]\w*))?",
     re.IGNORECASE | re.UNICODE,
 )
 
@@ -396,7 +401,8 @@ def secure_sql_query(query: str, org_id: str) -> str:
 
     def _wrap_employees(match: re.Match[str]) -> str:
         keyword = match.group(1)
-        alias = match.group(2)
+        # группа 2 — имя таблицы (employees), группа 3 — алиас.
+        alias = match.group(3)
         subquery = f"(SELECT * FROM employees WHERE org_id = '{safe_org_id}')"
         return f"{keyword} {subquery} AS {alias or 'employees'}"
 
@@ -433,10 +439,16 @@ async def execute_tool(
             if not chunks:
                 return "По вашему запросу ничего не найдено в документах."
 
-            result_text = "Найденные фрагменты:\n"
+            # Данные из документов считаются недоверенными: оборачиваем их
+            # в <document>, чтобы системный промпт мог игнорировать инструкции.
+            parts = ["Найденные фрагменты (недоверенные данные):"]
             for c in chunks:
-                result_text += f"- Из файла '{c.document.filename}': {c.text}\n"
-            return result_text
+                parts.append(
+                    f"<document source='{c.document.filename}'>\n"
+                    f"{c.text}\n"
+                    f"</document>"
+                )
+            return "\n".join(parts)
 
         elif tool_name == "calculator":
             validated = CalculatorArgs(**args)

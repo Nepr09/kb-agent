@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import get_current_user
 from app.core.config import settings
+from app.core.limits import check_upload_rate_limit
 from app.db.models import AuditLog, Chunk, Document, User
 from app.db.session import get_db
 from app.rag.extract import SUPPORTED_EXTENSIONS, extract_text
@@ -62,6 +63,9 @@ async def upload_document(
             detail="Доступ запрещен. Требуются права администратора."
         )
 
+    # Загрузка запускает эмбеддинги — ограничиваем частоту.
+    await check_upload_rate_limit(str(current_user.id))
+
     # 2. Проверяем имя и расширение файла
     if not file.filename:
         raise HTTPException(
@@ -99,12 +103,18 @@ async def upload_document(
         ) from exc
 
     # 4. Передаем в RAG-модуль (org_id берем из токена!)
-    document = await ingest_text(
-        db=db,
-        org_id=current_user.org_id,
-        filename=filename,
-        text=text
-    )
+    try:
+        document = await ingest_text(
+            db=db,
+            org_id=current_user.org_id,
+            filename=filename,
+            text=text
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
 
     return {
         "message": "Document uploaded and processed successfully",
@@ -171,6 +181,10 @@ async def reindex_document(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Доступ запрещен. Требуются права администратора.",
         )
+
+    # Переиндексация тоже считает эмбеддинги.
+    await check_upload_rate_limit(str(current_user.id))
+
     stmt = select(Document).where(
         Document.id == document_id,
         Document.org_id == current_user.org_id,

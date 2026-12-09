@@ -1,4 +1,9 @@
+import asyncio
+import os
+
 import pytest_asyncio
+from alembic import command
+from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -11,23 +16,46 @@ from app.db.session import get_db
 
 # ИСПОЛЬЗУЕМ ТЕСТОВУЮ БАЗУ
 test_engine = create_async_engine(
-    settings.test_database_url,  
+    settings.test_database_url,
     echo=False,
-    poolclass=NullPool
+    poolclass=NullPool,
 )
-TestingSessionLocal = async_sessionmaker(bind=test_engine, class_=AsyncSession, expire_on_commit=False)
+TestingSessionLocal = async_sessionmaker(
+    bind=test_engine, class_=AsyncSession, expire_on_commit=False
+)
+
+
+def _run_migrations(action: str) -> None:
+    """Синхронно прогоняет Alembic в отдельном потоке (env.py вызывает asyncio.run)."""
+    config = Config("alembic.ini")
+    if action == "upgrade":
+        command.upgrade(config, "head")
+    else:
+        command.downgrade(config, "base")
+
+
+async def _drop_schema() -> None:
+    async with test_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
 async def setup_db():
-    """Фикстура уровня сессии: создает таблицы в ТЕСТОВОЙ базе перед тестами и удаляет после."""
-    async with test_engine.begin() as conn:
-        # Включаем pgvector в тестовой базе (обязательно!)
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        await conn.run_sync(Base.metadata.drop_all)
-        await conn.run_sync(Base.metadata.create_all)
-    yield
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+    """
+    Создаёт схему тестовой БД через Alembic, а не Base.metadata.create_all.
+
+    Так тесты проверяют реальные миграции и ловят их дрейф относительно моделей.
+    """
+    await _drop_schema()
+    os.environ["ALEMBIC_DATABASE_URL"] = settings.test_database_url
+    try:
+        await asyncio.to_thread(_run_migrations, "upgrade")
+        yield
+    finally:
+        await asyncio.to_thread(_run_migrations, "downgrade")
+        os.environ.pop("ALEMBIC_DATABASE_URL", None)
+        await _drop_schema()
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -51,15 +79,16 @@ async def db():
     async with TestingSessionLocal() as session:
         yield session
 
+
 @pytest_asyncio.fixture
 async def client(db):
     async def override_get_db():
         yield db
 
     app.dependency_overrides[get_db] = override_get_db
-    
+
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
-        
+
     app.dependency_overrides.clear()

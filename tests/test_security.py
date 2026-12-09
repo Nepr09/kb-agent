@@ -78,9 +78,7 @@ def test_check_suspicious_input_clean_queries(safe_query):
     "10 ** 10000000",  # Потенциальный DoS, но сначала проверим запрет вызовов функций
 ])
 def test_safe_calculator_blocks_code_execution(malicious_expr):
-    """Проверяем, что AST-калькулятор блокирует любой произвольный код (RCE)."""
-    if "**" in malicious_expr:
-        pytest.skip("Проверка возведения в степень выполняется отдельно")
+    """Проверяем, что AST-калькулятор блокирует произвольный код и DoS через степень."""
     result = safe_calculator(malicious_expr)
     assert result == "Ошибка: неверное математическое выражение."
 

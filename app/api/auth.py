@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.limits import check_login_rate_limit
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.models import Organization, User
 from app.db.session import get_db
@@ -71,10 +72,17 @@ async def register(user_in: UserCreate, db: Annotated[AsyncSession, Depends(get_
 
 @router.post("/login", response_model=Token)
 async def login(
+    request: Request,
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    # Ограничиваем перебор паролей: ключ = IP + email.
+    client_host = request.client.host if request.client else "unknown"
+    await check_login_rate_limit(
+        f"{client_host}:{form_data.username.strip().lower()}"
+    )
+
     result = await db.execute(
         select(User).where(
             func.lower(User.email) == form_data.username.strip().lower()

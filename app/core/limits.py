@@ -7,9 +7,14 @@ from fastapi import HTTPException, status
 from app.core.config import settings
 
 # Лимиты
-RATE_LIMIT_MAX_REQUESTS = 10  # 10 запросов
+RATE_LIMIT_MAX_REQUESTS = 10  # 10 запросов к чату
 RATE_LIMIT_WINDOW_SECONDS = 60  # за 1 минуту
 MAX_QUESTION_LENGTH = 1000
+
+# Логин ограничиваем жёстче — защита от перебора паролей.
+LOGIN_RATE_LIMIT_MAX_REQUESTS = 5
+# Загрузка документов запускает эмбеддинги, поэтому тоже лимитируется.
+UPLOAD_RATE_LIMIT_MAX_REQUESTS = 10
 
 # Fallback-хранилище в памяти процесса (для одного воркера/локальной разработки).
 # Формат: { "user_id": [timestamp1, timestamp2, ...] }
@@ -63,7 +68,10 @@ def _prune_stale_entries(now: float) -> None:
         _request_history.pop(key, None)
 
 
-def _check_rate_limit_in_memory(user_id: str) -> None:
+def _check_rate_limit_in_memory(
+    user_id: str,
+    max_requests: int = RATE_LIMIT_MAX_REQUESTS,
+) -> None:
     global _requests_since_prune
 
     now = time.time()
@@ -72,11 +80,11 @@ def _check_rate_limit_in_memory(user_id: str) -> None:
         if now - ts < RATE_LIMIT_WINDOW_SECONDS
     ]
 
-    if len(history) >= RATE_LIMIT_MAX_REQUESTS:
+    if len(history) >= max_requests:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(
-                f"Превышен лимит запросов ({RATE_LIMIT_MAX_REQUESTS} в минуту). "
+                f"Превышен лимит запросов ({max_requests} в минуту). "
                 "Пожалуйста, подождите."
             ),
         )
@@ -90,8 +98,13 @@ def _check_rate_limit_in_memory(user_id: str) -> None:
         _prune_stale_entries(now)
 
 
-async def _check_rate_limit_redis(client, user_id: str) -> None:
-    key = f"ratelimit:{user_id}"
+async def _check_rate_limit_redis(
+    client,
+    user_id: str,
+    max_requests: int = RATE_LIMIT_MAX_REQUESTS,
+    prefix: str = "chat",
+) -> None:
+    key = f"ratelimit:{prefix}:{user_id}"
     now = time.time()
     window_start = now - RATE_LIMIT_WINDOW_SECONDS
 
@@ -102,11 +115,11 @@ async def _check_rate_limit_redis(client, user_id: str) -> None:
     results = await pipe.execute()
     count = int(results[1])
 
-    if count >= RATE_LIMIT_MAX_REQUESTS:
+    if count >= max_requests:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(
-                f"Превышен лимит запросов ({RATE_LIMIT_MAX_REQUESTS} в минуту). "
+                f"Превышен лимит запросов ({max_requests} в минуту). "
                 "Пожалуйста, подождите."
             ),
         )
@@ -117,7 +130,12 @@ async def _check_rate_limit_redis(client, user_id: str) -> None:
     await pipe.execute()
 
 
-async def check_rate_limit(user_id: str) -> None:
+async def check_rate_limit(
+    user_id: str,
+    *,
+    max_requests: int = RATE_LIMIT_MAX_REQUESTS,
+    prefix: str = "chat",
+) -> None:
     """
     Проверяет лимит запросов пользователя.
 
@@ -127,14 +145,32 @@ async def check_rate_limit(user_id: str) -> None:
     client = _get_redis()
     if client is not None:
         try:
-            await _check_rate_limit_redis(client, user_id)
+            await _check_rate_limit_redis(client, user_id, max_requests, prefix)
             return
         except HTTPException:
             raise
         except Exception as exc:  # noqa: BLE001 - Redis недоступен: не блокируем чат
             print(f"Rate limit Redis недоступен, fallback в память: {exc}")
 
-    _check_rate_limit_in_memory(user_id)
+    _check_rate_limit_in_memory(user_id, max_requests)
+
+
+async def check_login_rate_limit(identifier: str) -> None:
+    """Ограничивает попытки входа (защита от перебора паролей)."""
+    await check_rate_limit(
+        identifier,
+        max_requests=LOGIN_RATE_LIMIT_MAX_REQUESTS,
+        prefix="login",
+    )
+
+
+async def check_upload_rate_limit(user_id: str) -> None:
+    """Ограничивает частоту загрузок/переиндексации документов."""
+    await check_rate_limit(
+        user_id,
+        max_requests=UPLOAD_RATE_LIMIT_MAX_REQUESTS,
+        prefix="upload",
+    )
 
 
 def check_question_length(question: str) -> None:

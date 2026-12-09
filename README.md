@@ -166,8 +166,18 @@ cp .env.example .env
 
 ### 4. Запустите приложение
 
+Для локальной разработки (автоматически подхватывается `docker-compose.override.yml`
+с `--reload`, монтированием кода и портами БД/Redis):
+
 ```bash
 docker compose up --build
+```
+
+Для production используйте только базовый compose — в нём нет `--reload`,
+монтирования исходников и публикации портов PostgreSQL/Redis наружу:
+
+```bash
+docker compose -f docker-compose.yml up -d --build
 ```
 
 ### 5. Примените миграции

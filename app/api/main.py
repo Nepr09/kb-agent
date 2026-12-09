@@ -18,11 +18,40 @@ app.include_router(chat.router)
 
 @app.get("/health", tags=["Health"])
 async def health_check():
-    """Проверка живости приложения и доступности БД (для Docker/K8s)."""
+    """Проверка живости приложения, БД, pgvector и обязательных таблиц."""
     try:
         async with async_session_maker() as session:
             await session.execute(text("SELECT 1"))
-    except Exception as exc:  # noqa: BLE001 - health-check должен отвечать, а не падать
+
+            vector_ok = (
+                await session.execute(
+                    text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+                )
+            ).scalar_one_or_none()
+            if vector_ok is None:
+                raise HTTPException(
+                    status_code=503,
+                    detail="pgvector extension is not installed",
+                )
+
+            missing = []
+            for table in ("documents", "chunks", "employees"):
+                exists = (
+                    await session.execute(
+                        text("SELECT to_regclass(:table_name)"),
+                        {"table_name": f"public.{table}"},
+                    )
+                ).scalar_one_or_none()
+                if exists is None:
+                    missing.append(table)
+            if missing:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Database schema is not initialized: " + ", ".join(missing),
+                )
+    except HTTPException:
+        raise
+    except Exception as exc:
         raise HTTPException(status_code=503, detail="Database is unavailable") from exc
     return {"status": "ok"}
 

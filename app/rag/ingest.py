@@ -2,13 +2,18 @@ import asyncio
 import re
 
 from ollama import AsyncClient
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.db.models import Chunk, Document, Employee
+from app.db.models import EMBEDDING_DIM, Chunk, Document, Employee
 
 # Ограничиваем параллелизм эмбеддингов, чтобы не перегружать Ollama.
 EMBEDDING_CONCURRENCY = 4
+
+# Защита от DoS через большой PDF/DOCX: ограничиваем объём текста и чанков.
+MAX_EXTRACTED_TEXT_LENGTH = 500_000
+MAX_CHUNKS_PER_DOCUMENT = 1000
 
 
 def split_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
@@ -36,7 +41,13 @@ async def _embed_text(
             model=settings.EMBEDDING_MODEL,
             prompt=text,
         )
-        return response["embedding"]
+        embedding = response["embedding"]
+        if len(embedding) != EMBEDDING_DIM:
+            raise ValueError(
+                f"Неверная размерность эмбеддинга: {len(embedding)}, "
+                f"ожидается {EMBEDDING_DIM}"
+            )
+        return embedding
 
 def parse_employees(text: str) -> list[dict]:
     """
@@ -71,15 +82,39 @@ def parse_employees(text: str) -> list[dict]:
 
 async def ingest_text(db: AsyncSession, org_id: str, filename: str, text: str):
     """
-    Обрабатывает текст: режет на чанки для RAG, парсит табличные данные 
+    Обрабатывает текст: режет на чанки для RAG, парсит табличные данные
     для SQL и сохраняет всё в БД.
+
+    Повторная загрузка файла с тем же именем в той же организации заменяет
+    предыдущую версию, чтобы не плодить дубли чанков и сотрудников.
     """
-    # 1. Создаем запись о документе
+    if len(text) > MAX_EXTRACTED_TEXT_LENGTH:
+        raise ValueError(
+            f"Текст слишком большой: максимум {MAX_EXTRACTED_TEXT_LENGTH} символов"
+        )
+
+    text_chunks = split_text(text)
+    if len(text_chunks) > MAX_CHUNKS_PER_DOCUMENT:
+        raise ValueError(
+            f"Слишком много фрагментов: максимум {MAX_CHUNKS_PER_DOCUMENT}"
+        )
+
+    # 1. Удаляем предыдущую версию документа с тем же именем (если есть).
+    # Bulk DELETE + ON DELETE CASCADE убирают связанные chunks и employees.
+    await db.execute(
+        delete(Document).where(
+            Document.org_id == org_id,
+            Document.filename == filename,
+        )
+    )
+    await db.flush()
+
+    # 2. Создаем запись о документе
     document = Document(org_id=org_id, filename=filename)
     db.add(document)
-    await db.flush() # Получаем document.id
+    await db.flush()  # Получаем document.id
 
-    # 2. Парсим сотрудников и сохраняем в SQL
+    # 3. Парсим сотрудников и сохраняем в SQL
     employees_data = parse_employees(text)
     if employees_data:
         print(f"Найдено {len(employees_data)} сотрудников в файле {filename}")
@@ -94,10 +129,8 @@ async def ingest_text(db: AsyncSession, org_id: str, filename: str, text: str):
             )
             db.add(employee)
 
-    # 3. Режем текст на чанки и получаем эмбеддинги для RAG.
-    # Запросы идут параллельно (с ограничением), иначе большой файл
-    # обрабатывается последовательно и очень долго.
-    text_chunks = split_text(text)
+    # 4. Получаем эмбеддинги параллельно (с ограничением), иначе большой
+    # файл обрабатывается последовательно и очень долго.
     client = AsyncClient(host=settings.OLLAMA_BASE_URL)
     semaphore = asyncio.Semaphore(EMBEDDING_CONCURRENCY)
     embeddings = await asyncio.gather(
