@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -17,6 +19,16 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def get_password_hash(password: str) -> str:
     """Создает bcrypt-хэш из пароля."""
     return pwd_context.hash(password)
+
+def new_refresh_token() -> str:
+    """Генерирует криптостойкий refresh-токен (хранится в БД только в виде хэша)."""
+    return secrets.token_urlsafe(48)
+
+
+def hash_token(token: str) -> str:
+    """SHA-256 хэш токена: в БД не хранится сырое значение."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
 
 def create_access_token(subject: str | Any, expires_delta: timedelta | None = None) -> str:
     """Создает JWT-токен. В поле 'sub' (subject) кладем ID пользователя."""

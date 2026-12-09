@@ -139,3 +139,59 @@ async def test_audit_pagination(client, db):
     res = await client.get("/admin/audit?limit=2&offset=0", headers=headers)
     assert res.status_code == 200
     assert len(res.json()) == 2
+
+
+async def _login(client, email: str) -> None:
+    await client.post(
+        "/auth/register",
+        json={"email": email, "password": PASSWORD, "org_name": f"Org {email}"},
+    )
+    await client.post("/auth/login", data={"username": email, "password": PASSWORD})
+
+
+@pytest.mark.asyncio
+async def test_login_sets_refresh_cookie(client):
+    res = await client.post(
+        "/auth/register",
+        json={"email": "ref@test.com", "password": PASSWORD, "org_name": "Ref Org"},
+    )
+    assert res.status_code == 200
+    login = await client.post(
+        "/auth/login",
+        data={"username": "ref@test.com", "password": PASSWORD},
+    )
+    set_cookie = login.headers.get("set-cookie", "").lower()
+    assert "refresh_token=" in set_cookie
+    assert "httponly" in set_cookie
+
+
+@pytest.mark.asyncio
+async def test_refresh_rotates_and_revokes_old_token(client):
+    await _login(client, "rotate@test.com")
+    old_refresh = client.cookies.get("refresh_token")
+    assert old_refresh
+
+    refreshed = await client.post("/auth/refresh")
+    assert refreshed.status_code == 200
+    assert "access_token" in refreshed.json()
+
+    # Старый refresh-токен после ротации должен быть отозван.
+    client.cookies.clear()
+    client.cookies.set("refresh_token", old_refresh, domain="test", path="/auth")
+    reuse = await client.post("/auth/refresh")
+    assert reuse.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_refresh_token(client):
+    await _login(client, "logout@test.com")
+    refresh_value = client.cookies.get("refresh_token")
+    assert refresh_value
+
+    logout = await client.post("/auth/logout")
+    assert logout.status_code == 200
+
+    client.cookies.clear()
+    client.cookies.set("refresh_token", refresh_value, domain="test", path="/auth")
+    reuse = await client.post("/auth/refresh")
+    assert reuse.status_code == 401

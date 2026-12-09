@@ -2,6 +2,7 @@
 
 import ast
 import json
+import logging
 import math
 import operator
 import re
@@ -17,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from app.core.config import settings
 from app.db.models import Document
 from app.rag.search import search_similar_chunks
+
+logger = logging.getLogger(__name__)
 
 # Сколько фрагментов документов отдавать агенту (совпадает с ожиданиями тестов).
 SEARCH_RESULT_LIMIT = 3
@@ -508,12 +511,12 @@ async def execute_tool(
     except ValueError as e:
         return f"Ошибка безопасности или формата: {e}"
     except (KeyError, TypeError, SQLAlchemyError, ResponseError) as e:
-        print(f"Ошибка при выполнении инструмента {tool_name}: {e}")
+        logger.error("Ошибка при выполнении инструмента %s: %s", tool_name, e)
         return f"Ошибка при выполнении инструмента {tool_name}. Проверь синтаксис запроса."
-    except Exception as e:  # noqa: BLE001 - агент не должен падать из-за одного инструмента
+    except Exception:  # noqa: BLE001 - агент не должен падать из-за одного инструмента
         # Например, недоступен Ollama при построении эмбеддинга: возвращаем
         # модели управляемую ошибку, чтобы она могла продолжить диалог.
-        print(f"Непредвиденная ошибка инструмента {tool_name}: {e}")
+        logger.exception("Непредвиденная ошибка инструмента %s", tool_name)
         return (
             f"Ошибка при выполнении инструмента {tool_name}. "
             "Сервис временно недоступен, попробуйте другой способ ответа."

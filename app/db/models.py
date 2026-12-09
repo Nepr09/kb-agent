@@ -115,6 +115,23 @@ class ChatMessage(Base):
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
 
+class RefreshToken(Base):
+    """Refresh-токен: позволяет продлевать сессию и отзывать доступ."""
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # В БД хранится только SHA-256 хэш токена.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class UserFact(Base):
     """Долгосрочная память (факты о пользователе)"""
     __tablename__ = "user_facts"

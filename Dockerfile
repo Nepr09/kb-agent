@@ -5,6 +5,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
+# Dev-зависимости (pytest и т.п.) ставятся только при сборке с INSTALL_DEV=true.
+ARG INSTALL_DEV=false
+
 # Устанавливаем системные зависимости.
 # antiword нужен для чтения legacy-формата .doc.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -17,8 +20,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # Сначала копируем только requirements (для кэширования слоев)
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install -r requirements.txt \
+    && if [ "$INSTALL_DEV" = "true" ]; then pip install -r requirements-dev.txt; fi
 
 # Копируем весь остальной код
 COPY . .

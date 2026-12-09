@@ -1,10 +1,13 @@
 import asyncio
+import logging
 import time
 from collections import defaultdict
 
 from fastapi import HTTPException, status
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 # Лимиты
 RATE_LIMIT_MAX_REQUESTS = 10  # 10 запросов к чату
@@ -154,7 +157,7 @@ async def check_rate_limit(
         except HTTPException:
             raise
         except Exception as exc:  # noqa: BLE001 - Redis недоступен: не блокируем чат
-            print(f"Rate limit Redis недоступен, fallback в память: {exc}")
+            logger.warning("Rate limit Redis недоступен, fallback в память: %s", exc)
 
     _check_rate_limit_in_memory(user_id, max_requests)
 

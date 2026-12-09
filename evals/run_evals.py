@@ -23,6 +23,12 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def contains_fact(answer_normalized: str, fact: str) -> bool:
+    """Ищет факт по границам слов, чтобы "2" не совпадало с "12"."""
+    pattern = r"(?<!\w)" + re.escape(normalize(fact)) + r"(?!\w)"
+    return re.search(pattern, answer_normalized) is not None
+
+
 async def setup_user_and_docs(client: httpx.AsyncClient) -> dict[str, str]:
     """Создаёт изолированного пользователя/организацию на каждый прогон.
 
@@ -127,7 +133,7 @@ async def main():
             )
 
             fact_found = any(
-                normalize(fact) in answer for fact in q["expected_facts"]
+                contains_fact(answer, fact) for fact in q["expected_facts"]
             )
             if fact_found:
                 fact_hits += 1

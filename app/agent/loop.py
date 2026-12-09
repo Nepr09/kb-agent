@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import logging
 import re
 import uuid
 
@@ -18,6 +19,8 @@ from app.agent.memory import (
 from app.agent.tools import TOOLS_SCHEMA, execute_tool
 from app.core.config import settings
 from app.rag.search import search_similar_chunks
+
+logger = logging.getLogger(__name__)
 
 # Жесткие лимиты для безопасности (защита от зацикливания)
 MAX_STEPS = 5
@@ -148,7 +151,7 @@ async def _persist_turn(
         )
     except SQLAlchemyError as e:
         await db.rollback()
-        print(f"Не удалось сохранить историю/аудит: {e}")
+        logger.error("Не удалось сохранить историю/аудит: %s", e)
 
 
 async def _load_org_surnames(db: AsyncSession, org_id: uuid.UUID) -> list[str]:
@@ -244,7 +247,7 @@ async def run_agent(
         except SQLAlchemyError as e:
             await db.rollback()
             query_failed = True
-            print(f"Ошибка запроса однофамильцев: {e}")
+            logger.warning("Ошибка запроса однофамильцев: %s", e)
 
         if query_failed:
             final_answer = "Не удалось получить список однофамильцев из базы сотрудников."
@@ -291,7 +294,7 @@ async def run_agent(
             org_surnames = await _load_org_surnames(db, org_id)
             surname = _resolve_surname(question, history, org_surnames)
         except Exception as e:  # noqa: BLE001 - при сбое работаем через LLM
-            print(f"Не удалось определить фамилию: {e}")
+            logger.warning("Не удалось определить фамилию: %s", e)
             surname = None
 
     if surname:
@@ -309,7 +312,7 @@ async def run_agent(
         except SQLAlchemyError as e:
             await db.rollback()
             surname_failed = True
-            print(f"Ошибка запроса по фамилии: {e}")
+            logger.warning("Ошибка запроса по фамилии: %s", e)
 
         if surname_failed:
             final_answer = (
@@ -343,7 +346,7 @@ async def run_agent(
         )
     except Exception as e:  # noqa: BLE001 - retrieval не должен ломать чат
         # Ollama/БД могут быть временно недоступны: работаем через tool-calling.
-        print(f"Pre-retrieval недоступен: {e}")
+        logger.warning("Pre-retrieval недоступен: %s", e)
 
     # Отдаём найденные источники наружу (для ответа API и оценки качества).
     if sources_out is not None:
@@ -518,7 +521,7 @@ async def run_agent(
         KeyError,
         TypeError,
     ) as e:
-        print(f"Ошибка в агентном цикле: {e}")
+        logger.error("Ошибка в агентном цикле: %s", e)
         final_answer = "Произошла внутренняя ошибка при обработке запроса."
 
     if final_answer is None:

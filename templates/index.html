@@ -79,10 +79,26 @@
             }
         }
 
+        // Обёртка над fetch: при 401 пробует обновить сессию по refresh-cookie
+        // и повторяет исходный запрос один раз.
+        async function authFetch(url, options = {}) {
+            let response = await fetch(url, { credentials: 'same-origin', ...options });
+            if (response.status === 401) {
+                const refreshed = await fetch('/auth/refresh', {
+                    method: 'POST',
+                    credentials: 'same-origin'
+                });
+                if (refreshed.ok) {
+                    response = await fetch(url, { credentials: 'same-origin', ...options });
+                }
+            }
+            return response;
+        }
+
         // Проверяем сессию по httpOnly-cookie при загрузке страницы.
         async function checkAuth() {
             try {
-                const response = await fetch('/auth/me', { credentials: 'same-origin' });
+                const response = await authFetch('/auth/me');
                 if (response.ok) {
                     isAuthenticated = true;
                     setAuthenticatedUI(true);
@@ -157,9 +173,8 @@
             const loadingId = addMessage('assistant', 'Печатает...');
 
             try {
-                const response = await fetch('/chat/', {
+                const response = await authFetch('/chat/', {
                     method: 'POST',
-                    credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         question: question,

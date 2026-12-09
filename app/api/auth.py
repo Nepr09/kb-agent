@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import jwt
@@ -15,8 +16,14 @@ from app.core.limits import (
     check_login_rate_limit,
     check_register_rate_limit,
 )
-from app.core.security import create_access_token, get_password_hash, verify_password
-from app.db.models import Organization, User
+from app.core.security import (
+    create_access_token,
+    get_password_hash,
+    hash_token,
+    new_refresh_token,
+    verify_password,
+)
+from app.db.models import Organization, RefreshToken, User
 from app.db.session import get_db
 from app.schemas import Token, UserCreate, UserResponse
 
@@ -24,8 +31,51 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 # auto_error=False: токен можно передать и через httpOnly-cookie, и через Bearer.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
-# Имя httpOnly-cookie с access-токеном.
+# Имена httpOnly-cookie. Refresh-cookie ограничена путём /auth.
 ACCESS_TOKEN_COOKIE = "access_token"
+REFRESH_TOKEN_COOKIE = "refresh_token"
+REFRESH_COOKIE_PATH = "/auth"
+
+
+def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
+    secure = settings.ENVIRONMENT.lower() in {"prod", "production"}
+    response.set_cookie(
+        key=ACCESS_TOKEN_COOKIE,
+        value=access_token,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
+    response.set_cookie(
+        key=REFRESH_TOKEN_COOKIE,
+        value=refresh_token,
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path=REFRESH_COOKIE_PATH,
+    )
+
+
+async def _issue_tokens(
+    db: AsyncSession, user: User, response: Response
+) -> str:
+    """Выдаёт новую пару access+refresh и сохраняет хэш refresh в БД."""
+    access_token = create_access_token(subject=str(user.id))
+    refresh_token = new_refresh_token()
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(refresh_token),
+            expires_at=datetime.now(UTC)
+            + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        )
+    )
+    await db.commit()
+    _set_auth_cookies(response, access_token, refresh_token)
+    return access_token
 
 @router.post("/register", response_model=UserResponse)
 async def register(
@@ -113,26 +163,73 @@ async def login(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is disabled",
         )
-    access_token = create_access_token(subject=str(user.id))
-
-    # Кладём токен в httpOnly-cookie: JS его не прочитает (защита от XSS).
+    # Кладём access+refresh в httpOnly-cookie (JS их не прочитает),
     # Bearer-токен по-прежнему возвращаем для API-клиентов и тестов.
-    response.set_cookie(
-        key=ACCESS_TOKEN_COOKIE,
-        value=access_token,
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        httponly=True,
-        secure=settings.ENVIRONMENT.lower() in {"prod", "production"},
-        samesite="lax",
-        path="/",
+    access_token = await _issue_tokens(db, user, response)
+    return {"access_token": access_token, "token_type": "bearer"}
+
+
+@router.post("/refresh", response_model=Token)
+async def refresh(
+    request: Request,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Обновляет access-токен по refresh-cookie с ротацией refresh-токена."""
+    raw_token = request.cookies.get(REFRESH_TOKEN_COOKIE)
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token is missing",
+        )
+
+    stmt = select(RefreshToken).where(
+        RefreshToken.token_hash == hash_token(raw_token)
     )
+    token_row = (await db.execute(stmt)).scalar_one_or_none()
+    now = datetime.now(UTC)
+
+    if token_row is None or token_row.revoked or token_row.expires_at <= now:
+        response.delete_cookie(REFRESH_TOKEN_COOKIE, path=REFRESH_COOKIE_PATH)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token is invalid or expired",
+        )
+
+    user = (
+        await db.execute(select(User).where(User.id == token_row.user_id))
+    ).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+        )
+
+    # Ротация: старый refresh-токен отзывается, выдаётся новая пара.
+    token_row.revoked = True
+    access_token = await _issue_tokens(db, user, response)
     return {"access_token": access_token, "token_type": "bearer"}
 
 
 @router.post("/logout")
-async def logout(response: Response):
-    """Удаляет httpOnly-cookie с access-токеном."""
+async def logout(
+    request: Request,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Отзывает refresh-токен и удаляет httpOnly-cookie."""
+    raw_token = request.cookies.get(REFRESH_TOKEN_COOKIE)
+    if raw_token:
+        stmt = select(RefreshToken).where(
+            RefreshToken.token_hash == hash_token(raw_token)
+        )
+        token_row = (await db.execute(stmt)).scalar_one_or_none()
+        if token_row is not None and not token_row.revoked:
+            token_row.revoked = True
+            await db.commit()
+
     response.delete_cookie(ACCESS_TOKEN_COOKIE, path="/")
+    response.delete_cookie(REFRESH_TOKEN_COOKIE, path=REFRESH_COOKIE_PATH)
     return {"message": "Logged out"}
 
 async def get_current_user(

@@ -5,7 +5,10 @@ from sqlalchemy import text
 
 from app.api import admin, auth, chat
 from app.core.config import settings
+from app.core.logging import configure_logging
 from app.db.session import async_session_maker
+
+configure_logging()
 
 # 10 МБ файл + запас на multipart-обвязку.
 MAX_REQUEST_BODY_BYTES = 12 * 1024 * 1024

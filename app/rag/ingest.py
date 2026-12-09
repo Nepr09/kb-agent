@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 
 from ollama import AsyncClient
@@ -7,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.models import EMBEDDING_DIM, Chunk, Document, Employee
+
+logger = logging.getLogger(__name__)
 
 # Ограничиваем параллелизм эмбеддингов, чтобы не перегружать Ollama.
 EMBEDDING_CONCURRENCY = 4
@@ -117,7 +120,7 @@ async def ingest_text(db: AsyncSession, org_id: str, filename: str, text: str):
     # 3. Парсим сотрудников и сохраняем в SQL
     employees_data = parse_employees(text)
     if employees_data:
-        print(f"Найдено {len(employees_data)} сотрудников в файле {filename}")
+        logger.info("Найдено %d сотрудников в файле %s", len(employees_data), filename)
         for emp in employees_data:
             employee = Employee(
                 org_id=org_id,
