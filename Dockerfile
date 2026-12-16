@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # Не пишем .pyc и не буферизуем stdout — корректные логи и меньше мусора в контейнере.
 ENV PYTHONDONTWRITEBYTECODE=1 \
